@@ -65,6 +65,10 @@ dependency_overrides:
 flutter:
   uses-material-design: true
 
+  # Same tally-mark glyph as the app icon (web/icons), for the login screen.
+  assets:
+    - assets/brand/logo.png
+
   # Plus Jakarta Sans, latin subset (covers French accents and €), bundled so
   # there's no runtime font fetch. OFL licence in assets/fonts/OFL.txt.
   fonts:

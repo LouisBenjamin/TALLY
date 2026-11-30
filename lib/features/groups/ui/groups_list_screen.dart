@@ -1,5 +1,6 @@
 import 'package:tally/core/icons.dart';
 import 'package:tally/core/money.dart';
+import 'package:tally/core/supabase_client.dart';
 import 'package:tally/core/theme.dart';
 import 'package:tally/core/widgets/page_body.dart';
 import 'package:tally/core/widgets/state_views.dart';
@@ -29,19 +30,74 @@ class GroupsListScreen extends ConsumerWidget {
         builder: (_) => const JoinGroupDialog(),
       );
 
+  void _rename(BuildContext context) => showDialog(
+        context: context,
+        builder: (_) => const RenameDialog(),
+      );
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final summariesAsync = ref.watch(groupSummariesProvider);
+    final isDemo = supabase.auth.currentUser?.isAnonymous ?? false;
+    final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('My Groups'),
+        title: Row(
+          children: [
+            const Flexible(child: Text('My Groups')),
+            if (isDemo) ...[
+              const SizedBox(width: Space.sm),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Space.sm,
+                  vertical: Space.xs / 2,
+                ),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  'DEMO',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onPrimaryContainer,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
         centerTitle: false,
         actions: [
           IconButton(
             tooltip: 'Join by code',
             icon: const Icon(AppIcons.signIn),
             onPressed: () => _joinGroup(context),
+          ),
+          PopupMenuButton<VoidCallback>(
+            tooltip: 'Account',
+            icon: const Icon(AppIcons.account),
+            onSelected: (action) => action(),
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: () => _rename(context),
+                child: const ListTile(
+                  leading: Icon(AppIcons.edit),
+                  title: Text('Change your name'),
+                ),
+              ),
+              PopupMenuItem(
+                value: () => supabase.auth.signOut(),
+                child: ListTile(
+                  leading: const Icon(AppIcons.signOut),
+                  title: Text(isDemo ? 'End demo' : 'Sign out'),
+                  subtitle:
+                      isDemo ? const Text('The sample data is discarded') : null,
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -324,6 +380,81 @@ class _JoinGroupDialogState extends ConsumerState<JoinGroupDialog> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : const Text('Join'),
+        ),
+      ],
+    );
+  }
+}
+
+// Sets profiles.display_name, which is how you appear to everyone in your
+// groups (it starts as your email prefix, or "Demo user").
+class RenameDialog extends ConsumerStatefulWidget {
+  const RenameDialog({super.key});
+
+  @override
+  ConsumerState<RenameDialog> createState() => _RenameDialogState();
+}
+
+class _RenameDialogState extends ConsumerState<RenameDialog> {
+  final _controller = TextEditingController();
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final name = _controller.text.trim();
+    if (name.isEmpty) return;
+    setState(() => _saving = true);
+    try {
+      await supabase
+          .from('profiles')
+          .update({'display_name': name})
+          .eq('id', supabase.auth.currentUser!.id);
+      ref.invalidate(membersProvider);
+      if (mounted) Navigator.of(context).pop();
+    } on Exception catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Your name'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        textCapitalization: TextCapitalization.words,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _save(),
+        decoration: const InputDecoration(
+          labelText: 'Name',
+          helperText: 'Shown to everyone in your groups',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          child: _saving
+              ? const SizedBox(
+                  height: 16,
+                  width: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Save'),
         ),
       ],
     );
