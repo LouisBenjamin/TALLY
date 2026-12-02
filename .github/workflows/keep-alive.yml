@@ -22,3 +22,8 @@ jobs:
           curl -fsS "$SUPABASE_URL/rest/v1/categories?select=id&limit=1" \
             -H "apikey: $SUPABASE_ANON_KEY" \
             -H "Authorization: Bearer $SUPABASE_ANON_KEY"
+      # Anonymous demo accounts pile up otherwise (see 0017_demo_accounts.sql).
+      - name: Purge week-old demo accounts
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: psql "$SUPABASE_DB_URL" -c "select purge_demo_users() as purged"

@@ -10,11 +10,15 @@
 -- (2) seed_demo() fills a fresh demo account with two groups of sample data.
 --     It runs as the caller (security invoker) through the same RPCs the app
 --     uses, so RLS, the split-sum guards and the activity triggers all apply.
+-- (3) purge_demo_users() deletes week-old anonymous users and the groups they
+--     created. Supabase has no automatic cleanup for anonymous users, and an
+--     open sign-up with no email would otherwise only ever grow. The
+--     keep-alive workflow calls it.
 --
--- shortcut: old anonymous users and their demo groups are never purged (about
--- 25 rows each, so the free tier holds thousands). If it grows, schedule a
--- pg_cron job that deletes groups created by is_anonymous users older than a
--- week, then those auth.users rows.
+-- RLS review (Supabase asks for one before enabling anonymous sign-ins, since
+-- anonymous users get the `authenticated` role): every policy and RPC is
+-- scoped to your own rows or groups you belong to, so an anonymous user can do
+-- exactly what a fresh email sign-up can. No restrictive policy is needed.
 
 -- ================================================================ (1)
 create or replace function handle_new_user()
@@ -168,3 +172,46 @@ end;
 $$;
 
 grant execute on function seed_demo() to authenticated;
+
+-- ================================================================ (3)
+-- Same delete order as delete_group (money rows first, or the member rows'
+-- foreign keys fail), then the auth user, which cascades to the profile.
+create or replace function purge_demo_users()
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user  uuid;
+  v_group uuid;
+  v_count integer := 0;
+begin
+  for v_user in
+    select id from auth.users
+    where is_anonymous and created_at < now() - interval '7 days'
+  loop
+    begin
+      for v_group in select id from groups where created_by = v_user loop
+        delete from expenses           where group_id = v_group;
+        delete from recurring_expenses where group_id = v_group;
+        delete from settlements        where group_id = v_group;
+        delete from groups             where id = v_group;
+      end loop;
+      delete from auth.users where id = v_user;
+      v_count := v_count + 1;
+    exception when foreign_key_violation then
+      -- They joined someone else's group and left data there: keep them
+      -- rather than break that group. This undoes only this user's deletes.
+      null;
+    end;
+  end loop;
+  return v_count;
+end;
+$$;
+
+-- shortcut: photos a demo user uploads stay in the group-photos bucket after
+-- the purge; delete them through the Storage API if that bucket grows.
+
+-- CI and cron only; never reachable from the app.
+revoke execute on function purge_demo_users() from public, anon, authenticated;
