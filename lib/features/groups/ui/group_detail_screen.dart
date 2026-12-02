@@ -96,6 +96,9 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen>
         ],
         bottom: TabBar(
           controller: _tab,
+          // Five fixed-width tabs clip their labels on a phone ("Balanc").
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
           tabs: const [
             Tab(text: 'Expenses'),
             Tab(text: 'Balances'),
