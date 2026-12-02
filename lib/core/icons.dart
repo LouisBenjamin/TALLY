@@ -148,6 +148,9 @@ abstract final class AppIcons {
   static const success = PhosphorIconsRegular.checkCircle;
   static const arrowForward = PhosphorIconsRegular.arrowRight;
   static const signIn = PhosphorIconsRegular.signIn;
+  static const signOut = PhosphorIconsRegular.signOut;
+  static const account = PhosphorIconsRegular.userCircle;
+  static const demo = PhosphorIconsRegular.sparkle;
   static const groupAdd = PhosphorIconsRegular.usersFour;
   static const personAdd = PhosphorIconsRegular.userPlus;
   static const repeat = PhosphorIconsRegular.repeat;

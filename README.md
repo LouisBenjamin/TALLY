@@ -2,6 +2,8 @@
 
 A free expense-splitting app, like Splitwise. Built with Flutter and Supabase, runs on the web and Android from one codebase.
 
+**Live demo: [louisbenjamin.github.io/TALLY](https://louisbenjamin.github.io/TALLY/)**. Tap *Try the demo* to look around a sample account, no email needed. On a phone, use *Add to Home screen* to install it.
+
 I built it as a portfolio project to learn Flutter and Dart.
 
 ## Features
@@ -27,7 +29,7 @@ I built it as a portfolio project to learn Flutter and Dart.
 | Routing | go_router |
 | Backend | Supabase (Postgres, Auth, Realtime, Storage) |
 | Money | `package:decimal` |
-| Hosting | Cloudflare Pages (web), GitHub Releases (Android APK) |
+| Hosting | GitHub Pages (web), GitHub Releases (Android APK) |
 
 ## How it's organized
 
@@ -93,13 +95,14 @@ Covers the money math, split logic, debt simplification, CSV import parsing, and
 
 ## CI/CD
 
-GitHub Actions runs three workflows:
+GitHub Actions runs four workflows:
 
 - `test.yml` runs `flutter analyze` and `flutter test` on every push and PR.
-- `deploy-web.yml` runs on pushes to `main`. It first applies any new files in `supabase/migrations/` to the hosted database (`supabase db push`, which skips migrations already recorded), then builds the web app and deploys it to Cloudflare Pages. If a migration fails, nothing is deployed.
+- `deploy-web.yml` runs on pushes to `main`. It first applies any new files in `supabase/migrations/` to the hosted database (`supabase db push`, which skips migrations already recorded), then builds the web app and deploys it to GitHub Pages. If a migration fails, nothing is deployed.
 - `build-apk.yml` builds an Android APK on `v*` tags and attaches it to the GitHub release.
+- `keep-alive.yml` reads one row every 3 days, because Supabase pauses free projects after a week with no requests.
 
-Secrets needed: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `REDIRECT_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_DB_URL` (the database's **Session pooler** connection string; GitHub runners can't reach the direct IPv6 one).
+Secrets needed: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_DB_URL` (the database's **Session pooler** connection string; GitHub runners can't reach the direct IPv6 one).
 
 So a schema change is: add `supabase/migrations/NNNN_name.sql`, merge. Never run migrations by hand in the SQL editor, or the CLI won't know they ran.
 

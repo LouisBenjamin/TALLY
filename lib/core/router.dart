@@ -1,6 +1,7 @@
 import 'package:tally/core/supabase_client.dart';
 import 'package:tally/features/auth/ui/login_screen.dart';
 import 'package:tally/features/expenses/ui/add_expense_screen.dart';
+import 'package:tally/features/groups/providers/groups_provider.dart';
 import 'package:tally/features/groups/ui/group_detail_screen.dart';
 import 'package:tally/features/groups/ui/group_settings_screen.dart';
 import 'package:tally/features/groups/ui/groups_list_screen.dart';
@@ -15,7 +16,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
-  final notifier = _AuthNotifier();
+  // These caches outlive the screens; without this, the next account to sign
+  // in on this device would see the previous one's groups.
+  final notifier = _AuthNotifier(onUserChanged: () {
+    ref.invalidate(groupsProvider);
+    ref.invalidate(groupSummariesProvider);
+  });
   ref.onDispose(notifier.dispose);
 
   return GoRouter(
@@ -132,8 +138,16 @@ String? authRedirect(bool isLoggedIn, Uri uri) {
 
 // Bridges Supabase auth state changes into GoRouter's Listenable interface.
 class _AuthNotifier extends ChangeNotifier {
-  _AuthNotifier() {
-    _sub = supabase.auth.onAuthStateChange.listen((_) => notifyListeners());
+  _AuthNotifier({required VoidCallback onUserChanged}) {
+    var userId = supabase.auth.currentUser?.id;
+    _sub = supabase.auth.onAuthStateChange.listen((state) {
+      final id = state.session?.user.id;
+      if (id != userId) {
+        userId = id;
+        onUserChanged();
+      }
+      notifyListeners();
+    });
   }
 
   late final dynamic _sub;

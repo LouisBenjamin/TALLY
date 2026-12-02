@@ -18,11 +18,19 @@ void main() {
       (tester) async {
     await pump(tester, const Size(1200, 900));
     expect(find.text('Tally'), findsOneWidget);
-    expect(find.text('Split expenses simply.'), findsOneWidget);
+    expect(find.textContaining('Shared expenses'), findsOneWidget);
     expect(find.byType(TextField), findsOneWidget);
     expect(find.text('Email address'), findsOneWidget); // the field's label
-    expect(find.widgetWithText(FilledButton, 'Send login code'),
+    expect(find.widgetWithText(FilledButton, 'Email me a code'),
         findsOneWidget);
+  });
+
+  testWidgets('offers a no-email demo next to the email login',
+      (tester) async {
+    await pump(tester, const Size(375, 812));
+    expect(find.widgetWithText(OutlinedButton, 'Try the demo'), findsOneWidget);
+    expect(find.textContaining('No email needed'), findsOneWidget);
+    expect(tester.takeException(), isNull); // fits a phone without overflow
   });
 
   testWidgets('the code step is not shown before a code is requested',
@@ -34,10 +42,10 @@ void main() {
 
   testWidgets('tapping send with an empty email does nothing', (tester) async {
     await pump(tester, const Size(1200, 900));
-    await tester.tap(find.widgetWithText(FilledButton, 'Send login code'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Email me a code'));
     await tester.pump();
     // still on the email step, no crash, no navigation
-    expect(find.widgetWithText(FilledButton, 'Send login code'),
+    expect(find.widgetWithText(FilledButton, 'Email me a code'),
         findsOneWidget);
     expect(tester.takeException(), isNull);
   });

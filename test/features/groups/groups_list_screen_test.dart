@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/test_supabase.dart';
+
 GroupSummary s(String id, String name, {String net = '0'}) => GroupSummary(
       id: id,
       name: name,
@@ -44,6 +46,8 @@ Future<void> pumpAt(
 }
 
 void main() {
+  setUpAll(initTestSupabase);
+
   final groups = [for (var i = 0; i < 6; i++) s('$i', 'Group $i')];
 
   testWidgets('groups render as a square-tile grid', (tester) async {

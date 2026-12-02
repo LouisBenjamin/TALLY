@@ -1,8 +1,12 @@
 import 'package:tally/core/icons.dart';
 import 'package:tally/core/supabase_client.dart';
+import 'package:tally/core/theme.dart';
+import 'package:tally/features/groups/providers/groups_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -26,7 +30,7 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  // Step 1 — email the user a 6-digit one-time code.
+  // Step 1: email the user a one-time code.
   Future<void> _sendCode() async {
     final email = _emailController.text.trim();
     if (email.isEmpty) return;
@@ -36,13 +40,13 @@ class _LoginScreenState extends State<LoginScreen> {
       await supabase.auth.signInWithOtp(email: email);
       if (mounted) setState(() => _codeSent = true);
     } on Exception catch (e) {
-      _showError(e);
+      if (mounted) _showError(ScaffoldMessenger.of(context), e);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  // Step 2 — exchange the code for a session. On success the auth state
+  // Step 2: exchange the code for a session. On success the auth state
   // change fires and the router redirects to /groups automatically.
   Future<void> _verifyCode() async {
     final email = _emailController.text.trim();
@@ -56,59 +60,88 @@ class _LoginScreenState extends State<LoginScreen> {
         token: code,
         type: OtpType.email,
       );
-      // No manual navigation — GoRouter's auth redirect handles it.
     } on Exception catch (e) {
-      _showError(e);
+      if (mounted) _showError(ScaffoldMessenger.of(context), e);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  void _showError(Object e) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(e.toString())),
-    );
+  // Anonymous sign-in plus server-seeded sample groups, so someone trying the
+  // app (a recruiter, say) sees it full without handing over an email.
+  Future<void> _tryDemo() async {
+    // Grab both before awaiting: signing in redirects to /groups and unmounts
+    // this screen, but the root messenger and the provider container live on.
+    final messenger = ScaffoldMessenger.of(context);
+    final container = ProviderScope.containerOf(context, listen: false);
+
+    setState(() => _loading = true);
+    try {
+      await supabase.auth.signInAnonymously();
+      await supabase.rpc('seed_demo');
+      // The groups list fetched the moment the redirect fired, before the
+      // seed finished; refetch so the sample groups show up.
+      container
+        ..invalidate(groupsProvider)
+        ..invalidate(groupSummariesProvider);
+    } on Exception catch (e) {
+      _showError(messenger, e);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _showError(ScaffoldMessengerState messenger, Exception e) {
+    final message = switch (e) {
+      AuthException(:final message) => message,
+      PostgrestException(:final message) => message,
+      _ => 'Something went wrong. Check your connection and try again.',
+    };
+    messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Icon(
-                  AppIcons.receipt,
-                  size: 72,
-                  color: theme.colorScheme.primary,
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'Tally',
-                  style: theme.textTheme.headlineLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: theme.colorScheme.primary,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(Space.xl),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 400),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Image.asset(
+                      'assets/brand/logo.png',
+                      width: 88,
+                      height: 88,
+                      semanticLabel: 'Tally logo',
+                    ),
                   ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Split expenses simply.',
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                  const SizedBox(height: Space.xl),
+                  Text(
+                    'Tally',
+                    style: theme.textTheme.displaySmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                    textAlign: TextAlign.center,
                   ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 56),
-                if (_codeSent) ..._codeStep(theme) else ..._emailStep(),
-              ],
+                  const SizedBox(height: Space.sm),
+                  Text(
+                    'Shared expenses for roommates, couples and trips. '
+                    'See who owes whom and settle up in a tap.',
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: Space.xxl + Space.lg),
+                  if (_codeSent) ..._codeStep(theme) else ..._emailStep(theme),
+                ],
+              ),
             ),
           ),
         ),
@@ -116,26 +149,53 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  List<Widget> _emailStep() {
+  List<Widget> _emailStep(ThemeData theme) {
     return [
       TextField(
         controller: _emailController,
         keyboardType: TextInputType.emailAddress,
+        autofillHints: const [AutofillHints.email],
         textInputAction: TextInputAction.done,
         onSubmitted: (_) => _sendCode(),
-        autofocus: true,
         decoration: const InputDecoration(
           labelText: 'Email address',
-          border: OutlineInputBorder(),
           prefixIcon: Icon(AppIcons.email),
         ),
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: Space.lg),
       FilledButton(
         onPressed: _loading ? null : _sendCode,
-        child: _loading
-            ? const _ButtonSpinner()
-            : const Text('Send login code'),
+        child: _loading ? const _ButtonSpinner() : const Text('Email me a code'),
+      ),
+      const SizedBox(height: Space.xl),
+      Row(
+        children: [
+          const Expanded(child: Divider()),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.md),
+            child: Text(
+              'or',
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          const Expanded(child: Divider()),
+        ],
+      ),
+      const SizedBox(height: Space.xl),
+      OutlinedButton.icon(
+        onPressed: _loading ? null : _tryDemo,
+        icon: const Icon(AppIcons.demo),
+        label: const Text('Try the demo'),
+      ),
+      const SizedBox(height: Space.sm),
+      Text(
+        'Opens a sample account with two groups. No email needed.',
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+        textAlign: TextAlign.center,
       ),
     ];
   }
@@ -148,31 +208,32 @@ class _LoginScreenState extends State<LoginScreen> {
         style: theme.textTheme.bodyLarge,
         textAlign: TextAlign.center,
       ),
-      const SizedBox(height: 24),
+      const SizedBox(height: Space.xl),
       TextField(
         controller: _codeController,
         keyboardType: TextInputType.number,
+        autofillHints: const [AutofillHints.oneTimeCode],
         textInputAction: TextInputAction.done,
         onSubmitted: (_) => _verifyCode(),
         autofocus: true,
         maxLength: _codeLength,
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         textAlign: TextAlign.center,
-        style: theme.textTheme.headlineSmall?.copyWith(letterSpacing: 6),
+        style: theme.textTheme.headlineSmall?.copyWith(
+          letterSpacing: 6,
+          fontFeatures: kTabularFigures,
+        ),
         decoration: InputDecoration(
-          border: const OutlineInputBorder(),
           counterText: '',
           hintText: '•' * _codeLength,
         ),
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: Space.lg),
       FilledButton(
         onPressed: _loading ? null : _verifyCode,
-        child: _loading
-            ? const _ButtonSpinner()
-            : const Text('Verify & log in'),
+        child: _loading ? const _ButtonSpinner() : const Text('Verify & log in'),
       ),
-      const SizedBox(height: 8),
+      const SizedBox(height: Space.sm),
       TextButton(
         onPressed: _loading
             ? null
